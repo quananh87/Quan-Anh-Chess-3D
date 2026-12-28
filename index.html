@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quan Anh Chess 3D</title>
+<meta name="claude:search" content="App cờ vua 3D tiếng Việt cho trẻ em và người mới. Đấu với máy 10 mức, học 9 cấp độ, giải thế cờ chiếu hết và xem sao, điểm kinh nghiệm.">
+<style>
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);--bg:#e8f1fb;--card:#fff;--ink:#142b4a;--acc:#1f6fd1;--gold:#f2b632;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1a2c;--card:#182942;--ink:#e6eefa;--acc:#3d8ae6;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e1a2c;--card:#182942;--ink:#e6eefa;--acc:#3d8ae6;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1040px;margin:auto;padding:12px;display:grid;gap:12px;grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+h1{font-size:1.4rem;margin:0 auto 0 0}
+button,select{font:inherit;padding:7px 13px;border:2px solid var(--acc);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--acc);color:#fff}
+#board{height:min(75vh,95vw);touch-action:none}
+canvas{display:block}
+section{background:var(--card);border-radius:14px;padding:14px;align-self:start}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+#msg{font-weight:700;border-left:5px solid var(--gold);padding-left:10px}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>♞ Quan Anh Chess 3D</h1>
+<button data-tab="play">Chơi với AI</button><button data-tab="online">Đấu online</button><button data-tab="learn">Học viện</button><button data-tab="puzzle">Giải đố</button><button data-tab="me">Thành tích</button><button data-tab="parent">Phụ huynh</button></header>
+<div><div id="board"></div><div class="row"><button id="zin">Phóng to</button><button id="zout">Thu nhỏ</button><button id="rot">Xoay bàn</button><span>Kéo để xoay góc nhìn.</span></div></div>
+<section><p id="msg" aria-live="polite"></p><div id="panel"></div></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $=s=>document.querySelector(s),say=t=>$('#msg').textContent=t;
+let st={xp:0,wins:0,done:{}};
+function save(){if(kid)sb.from('children').update({progress:st}).eq('id',kid.id).then(r=>{if(r.error)say('Chưa lưu được tiến độ.')})}
+
+const game=new Chess();
+let tab='play',level=2,sel=null,hint=[],timer,puz=0,anim=null,yaw=0,pitch=.95,dist=13;
+
+/* 3D */
+const box=$('#board'),scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(42,1,.1,100);
+const ren=new THREE.WebGLRenderer({antialias:true,alpha:true});ren.setPixelRatio(Math.min(Math.max(devicePixelRatio,2),3));box.appendChild(ren.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x445066,.85));
+const sun=new THREE.DirectionalLight(0xffffff,.5);sun.position.set(4,10,6);scene.add(sun);
+const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.45});
+const mesh=(g,m,x=0,y=0,z=0)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);return o};
+const pos=s=>[s.charCodeAt(0)-97-3.5,3.5-(s[1]-1)];
+const tiles={},tg=new THREE.BoxGeometry(1,.2,1);
+scene.add(mesh(new THREE.BoxGeometry(8.6,.18,8.6),mat(0x6b4226),0,-.14,0));
+for(let f=0;f<8;f++)for(let r=1;r<9;r++){const s='abcdefgh'[f]+r,[x,z]=pos(s),t=mesh(tg,mat(0),x,-.1,z);t.userData={s,c:(f+r)%2?0x7a9cc6:0xf3ead8};tiles[s]=t;scene.add(t)}
+/* lặp mỗi điểm hai lần để cạnh sắc nét */
+const lathe=p=>new THREE.LatheGeometry(p.flatMap(a=>[new THREE.Vector2(a[0],a[1]),new THREE.Vector2(a[0],a[1])]),64);
+const H={p:.7,n:.75,b:1.05,r:.85,q:1.2,k:1.35};
+function piece(type,color){
+  const g=new THREE.Group(),m=new THREE.MeshStandardMaterial({color:color=='w'?0xffe9bd:0x241c22,roughness:.28,metalness:.12}),h=H[type];
+  const trim=mat(color=='w'?0x9a6a25:0xd9a83a);
+  g.add(mesh(lathe([[0,0],[.39,0],[.39,.08],[.33,.11],[.34,.15],[.26,.2],[.18,.3],[.12,h*.68],[.23,h*.73],[.23,h*.76],[.12,h*.8],[0,h*.82]]),m));
+  for(const[r,y]of[[.34,.14],[.215,h*.76]]){const o=mesh(new THREE.TorusGeometry(r,.022,10,64),trim,0,y,0);o.rotation.x=Math.PI/2;g.add(o)}
+  const top=(geo,y,x=0,z=0)=>{const o=mesh(geo,m,x,y,z);g.add(o);return o};
+  if(type=='p')top(new THREE.SphereGeometry(.18,20,14),h*.92);
+  if(type=='b'){top(new THREE.SphereGeometry(.19,20,14),h*.95).scale.y=1.5;top(new THREE.SphereGeometry(.06,10,8),h*1.25)}
+  if(type=='r'){top(new THREE.CylinderGeometry(.27,.23,.22,20),h*.9);for(let i=0;i<4;i++)top(new THREE.BoxGeometry(.13,.12,.13),h*1.06,Math.cos(i*1.57)*.19,Math.sin(i*1.57)*.19)}
+  if(type=='q'){top(new THREE.CylinderGeometry(.27,.13,.24,8),h*.92);top(new THREE.SphereGeometry(.1,12,10),h*1.07)}
+  if(type=='k'){top(new THREE.CylinderGeometry(.22,.16,.2,20),h*.91);top(new THREE.BoxGeometry(.09,.36,.09),h*1.13);top(new THREE.BoxGeometry(.26,.09,.09),h*1.16)}
+  if(type=='n'){/* đầu ngựa cắt theo dáng nghiêng */
+    const sh=new THREE.Shape([[-.2,0],[.17,0],[.11,.2],[.16,.31],[.34,.27],[.39,.38],[.16,.6],[.08,.64],[.05,.8],[-.04,.65],[-.17,.55],[-.24,.3]].map(a=>new THREE.Vector2(a[0],a[1])));
+    const geo=new THREE.ExtrudeGeometry(sh,{depth:.16,bevelEnabled:true,bevelSize:.025,bevelThickness:.035,bevelSegments:2});geo.translate(-.03,0,-.08);
+    top(geo,h*.76).rotation.y=color=='w'?Math.PI/2:-Math.PI/2;
+  }
+  return g;
+}
+const layer=new THREE.Group();scene.add(layer);
+function draw(last){
+  layer.clear();anim=null;
+  game.board().forEach((row,i)=>row.forEach((p,j)=>{if(!p)return;const s='abcdefgh'[j]+(8-i),o=piece(p.type,p.color),[x,z]=pos(s);o.position.set(x,0,z);o.traverse(c=>c.userData.s=s);layer.add(o);
+    if(last&&last.to==s)anim={o,from:pos(last.from),to:[x,z],t:performance.now()}}));
+  const moves=sel?game.moves({square:sel,verbose:true}).map(m=>m.to):[];
+  for(const s in tiles){const t=tiles[s];t.material.color.setHex(s==sel||hint.includes(s)?0xf2b632:moves.includes(s)?0x5cc98a:t.userData.c)}
+}
+function frame(now){
+  requestAnimationFrame(frame);
+  const w=box.clientWidth,h=box.clientHeight;
+  if(ren.domElement.clientWidth!=w||ren.domElement.clientHeight!=h){ren.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()}
+  const d=dist*Math.max(1,.95/cam.aspect);
+  cam.position.set(d*Math.cos(pitch)*Math.sin(yaw),d*Math.sin(pitch),d*Math.cos(pitch)*Math.cos(yaw));cam.lookAt(0,0,0);
+  if(anim){const k=Math.min(1,(now-anim.t)/450),{o,from:a,to:b}=anim;o.position.set(a[0]+(b[0]-a[0])*k,Math.sin(k*Math.PI)*.8,a[1]+(b[1]-a[1])*k)}
+  ren.render(scene,cam);
+}
+let down=null;const el=ren.domElement,ray=new THREE.Raycaster();
+el.onpointerdown=e=>{down={x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY};el.setPointerCapture(e.pointerId)};
+el.onpointermove=e=>{if(!down)return;yaw-=(e.clientX-down.px)*.008;pitch=Math.max(.4,Math.min(1.5,pitch+(e.clientY-down.py)*.006));down.px=e.clientX;down.py=e.clientY};
+el.onpointerup=e=>{if(!down)return;const moved=Math.hypot(e.clientX-down.x,e.clientY-down.y);down=null;if(moved>8)return;
+  const r=el.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},cam);
+  const hit=ray.intersectObjects([...layer.children,...Object.values(tiles)],true)[0];if(hit)tap(hit.object.userData.s)};
+$('#zin').onclick=()=>dist=Math.max(8,dist-1.5);
+$('#zout').onclick=()=>dist=Math.min(20,dist+1.5);
+$('#rot').onclick=()=>yaw+=Math.PI;
+
+/* AI: minimax + cắt tỉa alpha-beta */
+const V={p:100,n:320,b:330,r:500,q:900,k:0};
+function score(){let s=0;game.board().forEach((row,i)=>row.forEach((p,j)=>{if(!p)return;const c=7-Math.abs(i-3.5)-Math.abs(j-3.5);const v=V[p.type]+(p.type=='k'?0:c*5)+(p.type=='p'?(p.color=='w'?6-i:i-1)*8:0);s+=p.color=='w'?v:-v}));return game.turn()=='w'?s:-s}
+function search(d,a,b,q){
+  if(game.in_checkmate())return -1e5-d;
+  if(game.in_draw())return 0;
+  let ms=game.moves({verbose:true});
+  if(d<=0){const s=score();if(q<=0||s>=b)return s;a=Math.max(a,s);ms=ms.filter(m=>m.captured)}
+  ms.sort((x,y)=>(V[y.captured]||0)-(V[x.captured]||0));
+  for(const m of ms){game.move(m);const v=-search(d-1,-b,-a,d<=0?q-1:q);game.undo();if(v>=b)return v;a=Math.max(a,v)}
+  return a;
+}
+function best(lv){
+  const depth=lv<3?1:lv<8?2:3,noise=[500,250,180,110,70,40,20,30,10,0][lv-1],q=lv<5?0:2;
+  let top=null,max=-Infinity;
+  for(const m of game.moves({verbose:true})){game.move(m);const v=-search(depth-1,-1e6,1e6,q)+Math.random()*noise;game.undo();if(v>max){max=v;top=m}}
+  return top;
+}
+
+/* Lượt chơi */
+function status(){
+  if(game.in_checkmate())return game.turn()=='b'?'Chiếu hết! Bé thắng rồi.':'Chiếu hết. Máy thắng, mình thử lại nhé.';
+  if(game.in_draw()||game.in_stalemate()||game.in_threefold_repetition())return 'Ván cờ hòa.';
+  return (game.turn()=='w'?'Lượt quân Trắng':'Lượt quân Đen')+(game.in_check()?', đang bị chiếu!':'.');
+}
+function tap(s){
+  if(tab=='online'&&(!room||!room.black||game.turn()!=mine||game.game_over()))return;
+  if(tab=='puzzle'?game.game_over():tab=='play'&&(game.turn()!='w'||game.game_over()))return;
+  const p=game.get(s);
+  if(sel&&game.moves({square:sel,verbose:true}).some(m=>m.to==s)){
+    const m=game.move({from:sel,to:s,promotion:'q'});sel=null;hint=[];draw(m);say(status());
+    if(tab=='online'){send()}
+    else if(tab=='puzzle'){
+      if(game.in_checkmate()){reward('z'+puz,30);say('Chính xác! Chiếu hết trong 1 nước.')}
+      else{say('Chưa phải chiếu hết. Thử lại nhé.');timer=setTimeout(()=>{game.undo();draw()},900)}
+    }else if(tab=='play'){
+      if(game.in_checkmate()){st.wins++;st.xp+=level*20;save()}
+      else if(!game.game_over()){say('Máy đang nghĩ…');timer=setTimeout(()=>{const r=game.move(best(level));draw(r);say(status())},550)}
+    }
+  }else{sel=p&&p.color==game.turn()&&(tab!='online'||p.color==mine)?s:null;draw()}
+}
+
+/* Các phân hệ */
+const lessons=[
+['Nhập môn','Bàn cờ có 64 ô. Ô góc bên phải của mỗi người là ô trắng. Có 6 loại quân: vua, hậu, xe, tượng, mã, tốt.','Mỗi bên có mấy quân lúc bắt đầu?',['16','12','8']],
+['Cách đi và bắt quân','Xe đi thẳng, tượng đi chéo, hậu đi cả hai. Mã đi hình chữ L. Tốt đi thẳng nhưng bắt chéo.','Quân nào được nhảy qua quân khác?',['Mã','Tượng','Hậu']],
+['Luật chơi','Chiếu hết khi vua bị chiếu và không còn cách thoát. Nhập thành đưa vua đi 2 ô về phía xe.','Vua không bị chiếu nhưng hết nước đi thì sao?',['Hòa','Thua','Thắng']],
+['Chiến thuật','Đòn đôi tấn công hai quân cùng lúc. Ghim làm quân không dám đi. Xiên buộc quân lớn chạy, để lộ quân sau.','Một mã tấn công vua và hậu gọi là gì?',['Đòn đôi','Ghim quân','Xiên quân']],
+['Khai cuộc','Chiếm trung tâm, ra mã và tượng sớm, nhập thành để vua an toàn.','Nước mở đầu nào tốt?',['Tốt e2 lên e4','Tốt h2 lên h4','Đưa hậu ra sớm']],
+['Trung cuộc','Trước khi tấn công, hãy xem quân mình có được bảo vệ không và đối thủ đang dọa gì.','Sau nước của đối thủ, việc đầu tiên là gì?',['Xem họ đang dọa gì','Đi thật nhanh','Đổi hậu']],
+['Tàn cuộc','Khi còn ít quân, vua là quân chiến đấu mạnh. Tốt đến hàng cuối được phong cấp.','Tàn cuộc nên để vua ở đâu?',['Gần trung tâm','Trong góc','Đứng yên']],
+['Nâng cao','Tính biến: xét nước chiếu trước, rồi nước bắt quân, rồi nước đe dọa.','Nên xét nước nào đầu tiên?',['Chiếu','Đi tốt biên','Lùi quân']],
+['Chuyên gia','Sau mỗi ván, tìm lại sai lầm đầu tiên và nghĩ nước đi tốt hơn.','Cách tiến bộ tốt nhất sau khi thua?',['Xem lại ván đấu','Bỏ qua','Đổi bàn cờ']]];
+const puzzles=[['Xe chiếu hàng cuối','6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1'],['Hậu và tượng phối hợp','r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4'],['Chiếu hết bằng mã','6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1']];
+function btn(t,fn,on){const b=document.createElement('button');b.textContent=t;b.onclick=fn;if(on)b.setAttribute('aria-pressed','true');return b}
+function add(tag,t){const e=document.createElement(tag);e.textContent=t||'';$('#panel').appendChild(e);return e}
+function row(...b){const d=add('div');d.className='row';d.append(...b)}
+function reset(fen){clearTimeout(timer);sel=null;hint=[];fen?game.load(fen):game.reset();draw()}
+function lesson(i){
+  $('#panel').textContent='';const[t,text,q,a]=lessons[i];say('Cấp '+(i+1)+': '+t);
+  add('p',text);add('h3',q);
+  const order=[0,1,2].map(k=>(k+i)%3);
+  row(...order.map(k=>btn(a[k],()=>{if(k)return say('Chưa đúng, bé đọc lại bài nhé.');reward('l'+i,20);say('Đúng rồi! Bé được 1 sao.')})));
+  row(btn('Danh sách bài',()=>show('learn')));
+}
+/* Supabase: phụ huynh, hồ sơ bé, đấu online */
+const sb=window.supabase&&!CFG.url.includes('XXXX')?window.supabase.createClient(CFG.url,CFG.key):null;
+let user=null,kid=null,room=null,mine='w',chan=null,poll,unlocked=false;
+function leave(){
+  clearInterval(poll);if(chan)sb.removeChannel(chan);chan=null;
+  if(room&&!room.black&&room.white==user?.id)sb.from('rooms').delete().eq('id',room.id).then(()=>{});
+  room=null;
+}
+function field(type,label){const i=add('input');i.type=type;i.placeholder=label;i.setAttribute('aria-label',label);i.style.cssText='font:inherit;padding:8px;width:100%;margin:4px 0';return i}
+const check=r=>{if(r.error){say('Lỗi: '+r.error.message);throw r.error}return r.data};
+async function parent(){
+  $('#panel').textContent='';
+  if(!sb)return say('Chưa cấu hình Supabase trong config.js.');
+  if(!user||!unlocked){
+    say('Khu vực phụ huynh');const e=field('email','Email phụ huynh'),p=field('password','Mật khẩu (từ 8 ký tự)');
+    const l=add('label'),c=document.createElement('input');c.type='checkbox';l.append(c,' Tôi là cha mẹ hoặc người giám hộ, đồng ý lưu biệt danh và tiến độ học của con để dùng app.');
+    row(btn('Đăng nhập',async()=>{check(await sb.auth.signInWithPassword({email:e.value,password:p.value}));user=(await sb.auth.getUser()).data.user;unlocked=true;parent()}),
+      btn('Đăng ký',async()=>{if(!c.checked)return say('Vui lòng đánh dấu ô đồng ý.');if(p.value.length<8)return say('Mật khẩu cần từ 8 ký tự.');
+        check(await sb.auth.signUp({email:e.value,password:p.value,options:{data:{consent_at:new Date().toISOString()}}}));say('Kiểm tra email để xác nhận, rồi đăng nhập.')}));
+    return;
+  }
+  const list=check(await sb.from('children').select().order('nickname'));
+  if(tab!='parent')return;say('Chọn hồ sơ bé, rồi vào phần học hoặc chơi.');
+  list.forEach(k=>{
+    add('h3',(kid?.id==k.id?'✔ ':'')+k.nickname);add('p',k.progress.xp+' điểm, '+Object.keys(k.progress.done).length+' sao, thắng máy '+k.progress.wins+' ván');
+    row(btn('Chọn bé này',()=>{kid=k;st=k.progress;unlocked=false;show('play')}),
+      btn(k.online_allowed?'Tắt chơi online':'Cho phép chơi online',async()=>{check(await sb.from('children').update({online_allowed:!k.online_allowed}).eq('id',k.id));if(kid?.id==k.id)kid=null;parent()}),
+      btn('Xóa hồ sơ',async()=>{if(!k.ask){k.ask=1;return say('Bấm "Xóa hồ sơ" lần nữa để xóa hẳn.')}check(await sb.from('children').delete().eq('id',k.id));if(kid?.id==k.id)kid=null;parent()}));
+  });
+  const n=field('text','Biệt danh của bé (không dùng tên thật)');n.maxLength=20;
+  row(btn('Thêm bé',async()=>{check(await sb.from('children').insert({nickname:n.value.trim()}));parent()}),
+    btn('Đăng xuất',async()=>{await sb.auth.signOut();user=kid=null;unlocked=false;st={xp:0,wins:0,done:{}};parent()}));
+}
+function onlineStatus(){
+  if(!room.black)return 'Đang chờ đối thủ…';
+  const who=mine=='w'?room.bname:room.wname;
+  if(game.in_checkmate())return game.turn()==mine?who+' thắng.':'Bé thắng rồi!';
+  if(game.game_over())return 'Ván cờ hòa.';
+  return game.turn()==mine?'Đến lượt bé.':'Chờ '+who+' đi.';
+}
+function apply(d){
+  if(!room||d.id!=room.id)return;room=d;
+  if(d.pgn!=game.pgn()){d.pgn?game.load_pgn(d.pgn):game.reset();sel=null;draw(game.history({verbose:true}).pop())}
+  say(onlineStatus());
+}
+const fetchRoom=async id=>check(await sb.from('rooms').select().eq('id',id).single());
+async function enter(id){
+  clearInterval(poll);room=await fetchRoom(id);mine=room.white==user.id?'w':'b';yaw=mine=='w'?0:Math.PI;
+  $('#panel').textContent='';row(btn('Rời phòng',()=>show('online')));reset();say(onlineStatus());apply(room);
+  chan=sb.channel('r'+id).on('postgres_changes',{event:'UPDATE',schema:'public',table:'rooms',filter:'id=eq.'+id},e=>apply(e.new))
+    .subscribe(async s=>{if(s=='SUBSCRIBED')apply(await fetchRoom(id))});
+}
+async function send(){
+  say(onlineStatus());
+  const r=await sb.rpc('make_move',{r:room.id,n:game.history().length-1,p:game.pgn()});
+  if(r.error){say('Không gửi được nước đi.');apply(await fetchRoom(room.id))}
+}
+function lobby(){
+  if(!user||!kid)return say('Phụ huynh vào mục Phụ huynh để đăng nhập và chọn hồ sơ bé.');
+  if(!kid.online_allowed)return say('Phụ huynh chưa cho phép hồ sơ này chơi online.');
+  say('Tạo phòng hoặc chọn đối thủ.');
+  row(btn('Tạo phòng',async()=>enter(check(await sb.rpc('create_room',{c:kid.id})))));
+  const list=add('div');
+  const load=async()=>{const d=check(await sb.from('rooms').select().is('black',null).neq('white',user.id));if(tab!='online'||room)return;
+    list.textContent=d.length?'':'Chưa có ai đang chờ.';
+    d.forEach(x=>list.appendChild(btn('Đấu với '+x.wname,async()=>{check(await sb.rpc('join_room',{r:x.id,c:kid.id}));enter(x.id)})))};
+  load();poll=setInterval(load,4000);
+}
+function show(name){
+  leave();tab=name;document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab==name));
+  $('#panel').textContent='';
+  if(name=='play'){
+    reset();say('Bé cầm quân Trắng. Chạm vào một quân để đi.');
+    add('p','Mức độ của máy (1 dễ nhất, 10 khó nhất)');
+    const s=add('select');s.setAttribute('aria-label','Mức độ AI');for(let i=1;i<11;i++)s.add(new Option('Mức '+i,i));s.value=level;s.onchange=()=>level=+s.value;
+    row(btn('Ván mới',()=>show('play')),btn('Gợi ý',()=>{if(game.turn()!='w'||game.game_over())return;const m=best(6);hint=[m.from,m.to];sel=null;draw();say('Thử đi từ '+m.from+' đến '+m.to+'.')}),
+      btn('Đi lại',()=>{if(!game.history().length)return;clearTimeout(timer);if(game.turn()=='w')game.undo();game.undo();sel=null;hint=[];draw();say(status())}));
+  }
+  if(name=='learn'){reset();say('Chọn một bài học.');lessons.forEach((l,i)=>row(btn((st.done['l'+i]?'⭐ ':'')+(i+1)+'. '+l[0],()=>lesson(i))))}
+  if(name=='puzzle'){
+    reset(puzzles[puz][1]);say('Trắng đi trước, chiếu hết trong 1 nước.');
+    row(...puzzles.map((p,i)=>btn((st.done['z'+i]?'⭐ ':'')+p[0],()=>{puz=i;show('puzzle')},i==puz)));
+    row(btn('Làm lại',()=>show('puzzle')));
+  }
+  if(name=='online'){reset();yaw=0;lobby()}
+  if(name=='parent'){reset();parent()}else unlocked=false;
+  if(name=='me'){
+    say('Thành tích của bé');const n=Object.keys(st.done).length;
+    add('p','Cấp '+(1+Math.floor(st.xp/100))+', '+st.xp+' điểm kinh nghiệm');
+    add('p','Sao: '+n+' / '+(lessons.length+puzzles.length));
+    add('p','Số ván thắng máy: '+st.wins);
+    add('p','Huy hiệu: '+([st.wins&&'🏆 Chiến thắng đầu tiên',n>=3&&'📘 Chăm học'].filter(Boolean).join(', ')||'chưa có, hãy học một bài nhé.'));
+  }
+}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+show('play');requestAnimationFrame(frame);
+</script>
+</body>
+</html>
