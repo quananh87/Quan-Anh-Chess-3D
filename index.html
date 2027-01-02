@@ -3,19 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Quan Anh Chess 3D</title>
+<title>Quan Anh Chess 3D | Cờ vua 3D cho bé - Quan Anh Technology</title>
+<meta name="description" content="Quan Anh Chess 3D - app cờ vua 3D tiếng Việt cho trẻ em và người mới: đấu với máy 10 mức, học viện 9 cấp, giải thế cờ, đấu online. Miễn phí từ Quan Anh Technology.">
+<meta property="og:title" content="Quan Anh Chess 3D - Cờ vua 3D cho bé">
+<meta property="og:description" content="Đấu cờ với máy 10 mức, học viện 9 cấp, giải đố chiếu hết. Miễn phí, không quảng cáo.">
+<meta property="og:image" content="https://quananh87.github.io/quananh-technology/banner.jpg">
 <meta name="claude:search" content="App cờ vua 3D tiếng Việt cho trẻ em và người mới. Đấu với máy 10 mức, học 9 cấp độ, giải thế cờ chiếu hết và xem sao, điểm kinh nghiệm.">
 <style>
-:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);--bg:#e8f1fb;--card:#fff;--ink:#142b4a;--acc:#1f6fd1;--gold:#f2b632;color-scheme:light}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1a2c;--card:#182942;--ink:#e6eefa;--acc:#3d8ae6;color-scheme:dark}}
-:root[data-theme=dark]{--bg:#0e1a2c;--card:#182942;--ink:#e6eefa;--acc:#3d8ae6;color-scheme:dark}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);--bg:#0a0908;--card:#171410;--ink:#f5ead2;--acc:#d4af37;--gold:#f2b632;color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0a0908;--card:#171410;--ink:#f5ead2;--acc:#d4af37;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0a0908;--card:#171410;--ink:#f5ead2;--acc:#d4af37;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 main{max-width:1040px;margin:auto;padding:12px;display:grid;gap:12px;grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
 header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 h1{font-size:1.4rem;margin:0 auto 0 0}
 button,select{font:inherit;padding:7px 13px;border:2px solid var(--acc);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer}
-button[aria-pressed=true]{background:var(--acc);color:#fff}
+button[aria-pressed=true]{background:linear-gradient(180deg,#f2c94c,#d4af37);color:#171106;font-weight:700}
+section{border:1px solid #3a2f1a;box-shadow:0 8px 30px rgba(0,0,0,.55)}
+h1{color:#f2c94c;letter-spacing:.02em}
+a{color:#f2c94c}
 #board{height:min(75vh,95vw);touch-action:none}
 canvas{display:block}
 section{background:var(--card);border-radius:14px;padding:14px;align-self:start}
@@ -26,10 +33,11 @@ section{background:var(--card);border-radius:14px;padding:14px;align-self:start}
 </head>
 <body>
 <main>
-<header><h1>♞ Quan Anh Chess 3D</h1>
+<header><h1>♞ Quan Anh Chess 3D</h1><a href="https://quananh87.github.io/quananh-technology/" target="_blank" rel="noopener" style="text-decoration:none;border:2px solid var(--acc);border-radius:10px;padding:7px 13px">🏠 Quan Anh Technology</a>
 <button data-tab="play">Chơi với AI</button><button data-tab="online">Đấu online</button><button data-tab="learn">Học viện</button><button data-tab="puzzle">Giải đố</button><button data-tab="me">Thành tích</button><button data-tab="parent">Phụ huynh</button></header>
 <div><div id="board"></div><div class="row"><button id="zin">Phóng to</button><button id="zout">Thu nhỏ</button><button id="rot">Xoay bàn</button><span>Kéo để xoay góc nhìn.</span></div></div>
 <section><p id="msg" aria-live="polite"></p><div id="panel"></div></section>
+<footer style="grid-column:1/-1;text-align:center;color:#cbbd93;font-size:.9rem">Quan Anh Technology | Camera &amp; Smart Home — Hotline <a href="tel:0937677889">0937.677.889</a> · <a href="https://quananh87.github.io/quananh-technology/" target="_blank" rel="noopener">quananh87.github.io/quananh-technology</a></footer>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
@@ -46,14 +54,14 @@ let tab='play',level=2,sel=null,hint=[],timer,puz=0,anim=null,yaw=0,pitch=.95,di
 /* 3D */
 const box=$('#board'),scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(42,1,.1,100);
 const ren=new THREE.WebGLRenderer({antialias:true,alpha:true});ren.setPixelRatio(Math.min(Math.max(devicePixelRatio,2),3));box.appendChild(ren.domElement);
-scene.add(new THREE.HemisphereLight(0xffffff,0x445066,.85));
+scene.add(new THREE.HemisphereLight(0xffffff,0x2b2118,.85));
 const sun=new THREE.DirectionalLight(0xffffff,.5);sun.position.set(4,10,6);scene.add(sun);
 const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.45});
 const mesh=(g,m,x=0,y=0,z=0)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);return o};
 const pos=s=>[s.charCodeAt(0)-97-3.5,3.5-(s[1]-1)];
 const tiles={},tg=new THREE.BoxGeometry(1,.2,1);
 scene.add(mesh(new THREE.BoxGeometry(8.6,.18,8.6),mat(0x6b4226),0,-.14,0));
-for(let f=0;f<8;f++)for(let r=1;r<9;r++){const s='abcdefgh'[f]+r,[x,z]=pos(s),t=mesh(tg,mat(0),x,-.1,z);t.userData={s,c:(f+r)%2?0x7a9cc6:0xf3ead8};tiles[s]=t;scene.add(t)}
+for(let f=0;f<8;f++)for(let r=1;r<9;r++){const s='abcdefgh'[f]+r,[x,z]=pos(s),t=mesh(tg,mat(0),x,-.1,z);t.userData={s,c:(f+r)%2?0xd4af37:0xf3ead8};tiles[s]=t;scene.add(t)}
 /* lặp mỗi điểm hai lần để cạnh sắc nét */
 const lathe=p=>new THREE.LatheGeometry(p.flatMap(a=>[new THREE.Vector2(a[0],a[1]),new THREE.Vector2(a[0],a[1])]),64);
 const H={p:.7,n:.75,b:1.05,r:.85,q:1.2,k:1.35};
